@@ -25,10 +25,12 @@ transferencia/
                     TransferenciaRepository   <- PORTA de saída (interface)
                     CriarTransferenciaCommand, ChaveDuplicadaException
   infrastructure/
-    web/            TransferenciaController   <- adaptador de ENTRADA (REST)
+    web/            TransferenciaController (adaptador de ENTRADA, REST),
+                    TransferenciaRequest, ApiExceptionHandler
     persistence/    JdbcTransferenciaRepository <- adaptador de SAÍDA (JDBC)
 
 outbox/
+  domain/           EventoOutbox
   application/      PublicarEventosPendentes (caso de uso do relay)
                     OutboxRepository, PublicadorDeEventos   <- portas
   infrastructure/   JdbcOutboxRepository, KafkaPublicadorDeEventos (adaptadores de saída)
@@ -53,7 +55,7 @@ estrito evitaria isso na camada `application`, mas é um compromisso comum em pr
 mvn test
 ```
 
-Os testes unitários não usam Spring, banco nem Kafka. Usam mocks das portas para verificar as
+Os testes unitários não usam Spring, banco nem Kafka. Usam fakes em memória das portas para verificar as
 regras do domínio, idempotência da criação, publicação da outbox e processamento idempotente do extrato.
 
 ## Como rodar
@@ -74,6 +76,9 @@ Com a aplicação em execução, acesse a interface interativa em
 O documento OpenAPI está disponível em `http://localhost:8080/v3/api-docs`.
 
 ## Experimentos
+
+> No Git Bash (Windows), se um `docker exec ... /opt/kafka/...` falhar com "no such file",
+> prefixe o comando com `MSYS_NO_PATHCONV=1` ou use `//opt/kafka/...` (barra dupla).
 
 ### 1. Fluxo feliz
 ```bash
@@ -124,6 +129,7 @@ docker exec -i kafka /opt/kafka/bin/kafka-console-producer.sh \
 
 docker exec -it kafka /opt/kafka/bin/kafka-console-consumer.sh \
   --bootstrap-server localhost:9092 --topic transferencia-concluida.DLT --from-beginning
+# Ctrl+C para sair
 ```
 O consumidor tenta 3 vezes, manda para a DLT e segue processando as próximas mensagens (a partição não trava).
 
@@ -143,3 +149,6 @@ Coluna `LAG` = mensagens que o grupo ainda não consumiu. É a métrica mais vig
 - O relay roda em polling. Com várias instâncias, use `select ... for update skip locked` ou CDC (Debezium).
 - Sem saldo/débito real nem Schema Registry. Os eventos são JSON simples.
 - Retry com `FixedBackOff`. Em produção, prefira backoff exponencial e tópicos de retry.
+- O extrato usa Postgres. No projeto completo seria um modelo de leitura em MongoDB.
+- Não há testes de integração com banco real: o `on conflict do nothing` e a `UNIQUE` de
+  `idempotency_key` só são exercitados de verdade com Postgres (Testcontainers).
