@@ -53,8 +53,8 @@ estrito evitaria isso na camada `application`, mas é um compromisso comum em pr
 mvn test
 ```
 
-Os testes não usam Spring, banco nem Kafka. Usam fakes em memória das portas e rodam em milissegundos:
-regras do domínio, idempotência da criação, outbox e consumidor idempotente.
+Os testes unitários não usam Spring, banco nem Kafka. Usam mocks das portas para verificar as
+regras do domínio, idempotência da criação, publicação da outbox e processamento idempotente do extrato.
 
 ## Como rodar
 
