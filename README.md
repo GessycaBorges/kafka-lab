@@ -67,6 +67,12 @@ docker compose up -d
 mvn spring-boot:run
 ```
 
+## Swagger / OpenAPI
+
+Com a aplicação em execução, acesse a interface interativa em
+[`http://localhost:8080/swagger-ui/index.html`](http://localhost:8080/swagger-ui/index.html).
+O documento OpenAPI está disponível em `http://localhost:8080/v3/api-docs`.
+
 ## Experimentos
 
 ### 1. Fluxo feliz
