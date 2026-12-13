@@ -5,7 +5,7 @@ Fluxo:
 ```
 POST /transferencias ──► [transferencia + outbox_event] (1 transação, Postgres)
                                    │
-                          OutboxRelay (a cada 1s)
+                          OutboxScheduler -> PublicarEventosPendentes (a cada 1s)
                                    ▼
                      Kafka: transferencia-concluida (3 partições, chave = conta)
                                    ▼
@@ -13,9 +13,54 @@ POST /transferencias ──► [transferencia + outbox_event] (1 transação, Po
                                    ╰─ erro ─► 3 retries ─► transferencia-concluida.DLT
 ```
 
+## Estrutura (hexagonal)
+
+Cada módulo tem três camadas. A regra: **as setas de dependência apontam para dentro**.
+`infrastructure` conhece `application`, que conhece `domain`. Nunca o contrário.
+
+```
+transferencia/
+  domain/           Transferencia (Java puro, com as regras de negócio)
+  application/      TransferenciaService (caso de uso, dono da transação)
+                    TransferenciaRepository   <- PORTA de saída (interface)
+                    CriarTransferenciaCommand, ChaveDuplicadaException
+  infrastructure/
+    web/            TransferenciaController   <- adaptador de ENTRADA (REST)
+    persistence/    JdbcTransferenciaRepository <- adaptador de SAÍDA (JDBC)
+
+outbox/
+  application/      PublicarEventosPendentes (caso de uso do relay)
+                    OutboxRepository, PublicadorDeEventos   <- portas
+  infrastructure/   JdbcOutboxRepository, KafkaPublicadorDeEventos (adaptadores de saída)
+                    OutboxScheduler (adaptador de entrada: gatilho por tempo)
+
+extrato/
+  domain/           EntradaExtrato, TipoEntrada
+  application/      ExtratoService (consumidor idempotente) + ExtratoRepository (porta)
+  infrastructure/   kafka/ExtratoConsumer (entrada), web/ExtratoController (entrada),
+                    persistence/JdbcExtratoRepository (saída)
+```
+
+Para trocar o Postgres por Mongo no extrato, você escreve um `MongoExtratoRepository` que implementa
+`ExtratoRepository`. O `ExtratoService` não muda.
+
+Observação pragmática: os casos de uso usam `@Service` e `@Transactional` do Spring. Hexagonal
+estrito evitaria isso na camada `application`, mas é um compromisso comum em projetos Spring.
+
+## Testes
+
+```bash
+mvn test
+```
+
+Os testes não usam Spring, banco nem Kafka. Usam fakes em memória das portas e rodam em milissegundos:
+regras do domínio, idempotência da criação, outbox e consumidor idempotente.
+
 ## Como rodar
 
 Requisitos: Java 21, Maven, Docker.
+
+O Postgres do lab usa a porta **5433** (e não a 5432) para não conflitar com outros Postgres na sua máquina.
 
 ```bash
 docker compose up -d
@@ -85,16 +130,6 @@ docker exec -it kafka /opt/kafka/bin/kafka-consumer-groups.sh \
   --bootstrap-server localhost:9092 --describe --group extrato
 ```
 Coluna `LAG` = mensagens que o grupo ainda não consumiu. É a métrica mais vigiada em Kafka.
-
-## Configuração Kafka
-
-A configuração está em `br/com/lab/banco/config/KafkaConfig.java`.
-
-- `transferencia-concluida`: tópico principal das transferências concluídas, criado com 3 partições e 1 réplica.
-- `transferencia-concluida.DLT`: tópico de mensagens não processáveis, criado com 3 partições e 1 réplica.
-- Política de erro: a mensagem falha uma vez e é tentada mais 3 vezes, com 1 segundo de intervalo. Persistindo o erro, a mensagem é publicada na DLT pelo `DeadLetterPublishingRecoverer`.
-
-O consumidor pode configurar listeners no tópico principal com `KafkaConfig.TOPICO`. A chave usada nas publicações é o identificador da conta, portanto eventos da mesma conta chegam à mesma partição e mantêm sua ordem.
 
 ## Limitações propositais (e como seriam em produção)
 

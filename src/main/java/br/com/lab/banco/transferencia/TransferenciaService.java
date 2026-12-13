@@ -1,6 +1,7 @@
 package br.com.lab.banco.transferencia;
 
 import br.com.lab.banco.evento.TransferenciaConcluida;
+import br.com.lab.banco.outbox.application.OutboxRepository;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
@@ -15,18 +16,18 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>Persiste a transferência e o evento de outbox na mesma transação.
  * O registro do outbox é publicado posteriormente pelo
- * {@link br.com.lab.banco.outbox.OutboxRelay}, garantindo consistência entre o
+ * {@link br.com.lab.banco.outbox.application.PublicarEventosPendentes}, garantindo consistência entre o
  * banco e o Kafka.</p>
  */
 @Service
 public class TransferenciaService {
 
     private final JdbcTemplate jdbc;
-    private final ObjectMapper mapper;
+    private final OutboxRepository outbox;
 
-    public TransferenciaService(JdbcTemplate jdbc, ObjectMapper mapper) {
+    public TransferenciaService(JdbcTemplate jdbc, OutboxRepository outbox) {
         this.jdbc = jdbc;
-        this.mapper = mapper;
+        this.outbox = outbox;
     }
 
     /**
@@ -57,10 +58,7 @@ public class TransferenciaService {
         var evento = new TransferenciaConcluida(UUID.randomUUID(), id,
                 req.contaOrigem(), req.contaDestino(), req.valor(), Instant.now());
 
-        jdbc.update("""
-                insert into outbox_event (id, aggregate_id, tipo, payload)
-                values (?, ?, ?, ?)""",
-                evento.eventId(), req.contaOrigem(), "TransferenciaConcluida", toJson(evento));
+        outbox.registrar(evento.eventId(), req.contaOrigem(), "TransferenciaConcluida", evento);
 
         return new TransferenciaResponse(id, req.contaOrigem(), req.contaDestino(), req.valor());
     }
@@ -75,13 +73,5 @@ public class TransferenciaService {
                         rs.getString("conta_destino"),
                         rs.getBigDecimal("valor")),
                 idempotencyKey).stream().findFirst();
-    }
-
-    private String toJson(Object o) {
-        try {
-            return mapper.writeValueAsString(o);
-        } catch (JsonProcessingException e) {
-            throw new IllegalStateException(e);
-        }
     }
 }
