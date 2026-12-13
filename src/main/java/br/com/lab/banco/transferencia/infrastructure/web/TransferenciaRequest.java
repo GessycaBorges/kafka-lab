@@ -1,4 +1,4 @@
-package br.com.lab.banco.transferencia;
+package br.com.lab.banco.transferencia.infrastructure.web;
 
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
